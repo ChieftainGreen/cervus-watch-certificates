@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "certwatch"
+version = "1.0.0"
+description = "Мониторинг веб-сертификатов в корпоративной сети: NiceGUI-дашборд, ежечасные проверки, утренний e-mail отчёт"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "CertWatch maintainers"}]
+keywords = ["tls", "certificates", "monitoring", "nicegui", "sysadmin"]
+classifiers = [
+  "Environment :: Web Environment",
+  "Intended Audience :: System Administrators",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Monitoring",
+]
+dependencies = [
+  "nicegui>=3.0,<4",
+  "cryptography>=42",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6", "aiosmtpd>=1.4"]
+
+[project.scripts]
+certwatch = "certwatch.__main__:main"
+certwatch-scan = "certwatch.scanner:cli"
+
+[project.urls]
+Homepage = "https://github.com/example/certwatch"
+Documentation = "https://github.com/example/certwatch#readme"
+
+[tool.setuptools.packages.find]
+include = ["certwatch*"]
+
+[tool.setuptools.package-data]
+certwatch = ["static/**/*", "templates/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+filterwarnings = ["ignore::DeprecationWarning"]
+# Тесты страницы используют User-клиент NiceGUI (без Selenium).
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+# .cache — рабочие артефакты (скриншоты, dev-конфиг, разовые скрипты).
+extend-exclude = [".cache", ".venv", "build"]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RUF"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "UP017", "UP041", "SIM105", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
+

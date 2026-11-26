@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Инструменты и кэш разработки
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+wheels/
+*.eml
+fmc-api/
+.dsh-lan/
+
+# Скриншоты, сгенерированные локально (не коммитим демонстрационные артефакты)
+docs/ui-*.png
+docs/last-report.html
+
+# Временные конфигурации и журналы
+*.log
+dev.ini
+fast.ini
+reload.ini
+
+# Редакторы
+.vscode/
+.idea/
+*.swp
+.DS_Store

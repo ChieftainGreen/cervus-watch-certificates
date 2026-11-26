@@ -1,0 +1,52 @@
+[Unit]
+Description=CertWatch — мониторинг веб-сертификатов
+Documentation=file:/opt/certwatch/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=certwatch
+Group=certwatch
+WorkingDirectory=/opt/certwatch
+
+# Конфигурация и логи — в стандартных местах.
+Environment=CERTWATCH_CONFIG=/etc/certwatch/certwatch.ini
+Environment=PYTHONUNBUFFERED=1
+Environment=LANG=C.UTF-8
+Environment=PYTHONIOENCODING=utf-8
+
+ExecStart=/opt/certwatch/venv/bin/python -m certwatch --config /etc/certwatch/certwatch.ini
+# SIGHUP перечитывает конфигурацию: sudo systemctl reload certwatch
+ExecReload=/bin/kill -HUP $MAINPID
+
+Restart=on-failure
+RestartSec=5s
+
+# Остановка: сначала SIGTERM (корректное завершение), затем принудительно.
+KillSignal=SIGTERM
+TimeoutStopSec=20s
+
+# --- Ограничения безопасности -------------------------------------------
+# Сервису нужна только сеть и чтение своего сертификатного хранилища.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Единственное, куда можно писать, — каталог журналов.
+ReadWritePaths=/var/log/certwatch
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+
+# --- Журналирование ------------------------------------------------------
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=certwatch
+
+[Install]
+WantedBy=multi-user.target

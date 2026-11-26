@@ -1,0 +1,24 @@
+# CertWatch — зависимости для рабочей установки.
+#
+# Устанавливаются в виртуальное окружение /opt/certwatch/venv:
+#   python3 -m venv /opt/certwatch/venv
+#   /opt/certwatch/venv/bin/python -m pip install -r requirements.txt
+#
+# Для закрытого контура заранее скачайте колёса:
+#   pip download -r requirements.txt -d wheels/
+#   (на целевом сервере) pip install --no-index --find-links wheels/ -r requirements.txt
+#
+# Версии зафиксированы по нижней границе: совместимые обновления допустимы,
+# мажорные — требуют проверки (см. README, раздел «Обновление»).
+
+# Веб-интерфейс (NiceGUI тянет FastAPI, uvicorn, Jinja2, itsdangerous и др.)
+nicegui>=3.0,<4
+
+# Разбор X.509: сроки, SAN, цепочка сертификатов
+cryptography>=42
+
+# --- Только для разработки и тестов (в рабочую установку не нужны) ---
+# pytest>=8
+# pytest-asyncio>=0.23
+# ruff>=0.6
+# aiosmtpd>=1.4        # отладочный SMTP-приёмник, tools/smtp_sink.py

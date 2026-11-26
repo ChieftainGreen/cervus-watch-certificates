@@ -1,0 +1,22 @@
+# Ротация журнала CertWatch.
+# Сервис пишет в /var/log/certwatch/certwatch.log один файл; logrotate
+# переименовывает его, а сервис продолжает писать в новый — для этого
+# используется copytruncate (не требует перезапуска и работает с любым
+# способом открытия файла).
+#
+# Установка:
+#   sudo cp deploy/logrotate.certwatch /etc/logrotate.d/certwatch
+#   sudo logrotate --debug /etc/logrotate.d/certwatch
+
+/var/log/certwatch/*.log {
+    daily
+    rotate 14
+    maxsize 20M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    su certwatch certwatch
+    create 0640 certwatch certwatch
+}
