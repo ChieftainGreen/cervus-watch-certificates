@@ -23,6 +23,11 @@ https://example.com = Эталон
 """
 
 
+def _with_general(extra: str) -> str:
+    """Конфигурация с дополнительной строкой в [general]."""
+    return MINIMAL.replace("[general]", f"[general]\n{extra}")
+
+
 def test_minimal_config_defaults() -> None:
     config = parse_config(MINIMAL)
     assert config.general.refresh_interval_minutes == 60
@@ -358,6 +363,60 @@ def test_load_config_roundtrip(tmp_path) -> None:
     config = load_config(path)
     assert config.source == path
     assert config.sites[0].comment == "Эталон"
+
+
+# ----------------------------------------------------------- адрес прослушивания
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("127.0.0.1", "127.0.0.1"),
+        ("0.0.0.0", "0.0.0.0"),
+        ("192.168.1.11", "192.168.1.11"),
+        ("::1", "::1"),
+        ("[::1]", "::1"),
+        ("localhost", "127.0.0.1"),
+        ("*", "0.0.0.0"),
+        ("", "0.0.0.0"),
+        ('"127.0.0.1"', "127.0.0.1"),
+        ("127.0.0.1  # только локально", "127.0.0.1"),
+        ("  127.0.0.1  ", "127.0.0.1"),
+    ],
+)
+def test_host_accepts_common_forms(raw: str, expected: str) -> None:
+    """Адрес прослушивания принимается в разных записях и нормализуется."""
+    config = parse_config(_with_general(f"host = {raw}"))
+    assert config.general.host == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["http://127.0.0.1", "https://0.0.0.0", "127.0.0.1:8080", "127.0.0.1.1", "все"],
+)
+def test_host_rejects_invalid_values(raw: str) -> None:
+    """Опечатка в host — явная ошибка, а не тихий откат на 0.0.0.0.
+
+    Именно так «host = 127.0.0.1» превращался в 0.0.0.0: значение не
+    распознавалось и подставлялось значение по умолчанию.
+    """
+    with pytest.raises(ConfigError) as exc:
+        parse_config(_with_general(f"host = {raw}"))
+    assert "host" in str(exc.value)
+
+
+def test_host_in_wrong_section_warns() -> None:
+    """host в [report] не применяется, но об этом предупреждают."""
+    text = _with_general("host = 127.0.0.1").replace(
+        "[report]", "[report]\nhost = 192.168.1.5"
+    )
+    config = parse_config(text)
+    assert config.general.host == "127.0.0.1"  # взят правильный ключ
+    assert any("не используется" in note for note in config.warnings)
+
+
+def test_no_warnings_for_clean_config() -> None:
+    assert parse_config(_with_general("host = 127.0.0.1")).warnings == ()
 
 
 def test_shipped_sample_config_parses() -> None:

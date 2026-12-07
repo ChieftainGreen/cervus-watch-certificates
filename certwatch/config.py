@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import configparser
+import ipaddress
 import re
 from dataclasses import dataclass, field
 from datetime import time
@@ -100,6 +101,10 @@ class AppConfig:
     report: ReportConfig = field(default_factory=ReportConfig)
     sites: tuple[SiteConfig, ...] = ()
     source: Path | None = None
+    # Не критичные замечания по конфигурации (например, ключ host не в той
+    # секции). Показываются в журнале при старте, чтобы «почему не применилось»
+    # не выяснялось методом тыка.
+    warnings: tuple[str, ...] = ()
 
     def site(self, url: str) -> SiteConfig | None:
         return next((s for s in self.sites if s.url == url), None)
@@ -109,6 +114,81 @@ def _get(parser: configparser.ConfigParser, section: str, option: str, default: 
     if not parser.has_section(section):
         return default
     return parser.get(section, option, raw=True, fallback=default).strip()
+
+
+# Значения, которые администраторы иногда пишут «для красоты», но которые
+# uvicorn не поймёт: он молча упадёт или займёт не тот адрес.
+_HOST_ALIASES = {
+    "": "0.0.0.0",
+    "*": "0.0.0.0",
+    "all": "0.0.0.0",
+    "any": "0.0.0.0",
+    "localhost": "127.0.0.1",
+}
+
+
+def _validate_host(raw: str) -> str:
+    """Проверить адрес прослушивания и вернуть нормализованное значение.
+
+    Ошибка в этом поле раньше приводила к тихому откату на ``0.0.0.0`` (или к
+    непонятному сбою uvicorn), поэтому проверяем явно и подсказываем формат.
+    """
+    text = (raw or "").strip()
+
+    # Кавычки и хвостовой комментарий — частая причина «не применилось».
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    for marker in ("  #", "\t#", " #"):
+        if marker in text:
+            text = text.split(marker, 1)[0].strip()
+
+    alias = _HOST_ALIASES.get(text.lower())
+    if alias is not None:
+        return alias
+
+    if "://" in text:
+        raise ConfigError(
+            f"[general] host: укажите адрес без схемы — {text!r}. "
+            "Пример: host = 127.0.0.1 или host = 0.0.0.0"
+        )
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]  # [::1] -> ::1
+
+    # «адрес:порт» отсекаем только для IPv4: у IPv6 двоеточие — часть адреса.
+    if text.count(":") == 1 and "." in text:
+        raise ConfigError(
+            f"[general] host: {text!r} похоже на «адрес:порт». "
+            "Порт задайте отдельным ключом port, а здесь оставьте только адрес."
+        )
+
+    try:
+        ipaddress.ip_address(text)
+    except ValueError as exc:
+        raise ConfigError(
+            f"[general] host: {text!r} не является IP-адресом. "
+            "Допустимо: 0.0.0.0 (все интерфейсы), 127.0.0.1 (только локально), "
+            "конкретный адрес сервера или localhost"
+        ) from exc
+    return text
+
+
+def _warn_stray_general_keys(parser: configparser.ConfigParser) -> list[str]:
+    """Найти «похожие на host/port» ключи в чужих секциях.
+
+    Типичная ошибка — вписать адрес в [report] или [smtp] и удивляться, что
+    сервис слушает не там. Возвращаем предупреждения для журнала.
+    """
+    notes: list[str] = []
+    for section in parser.sections():
+        if section == "general":
+            continue
+        for option in parser.options(section):
+            if option in ("host", "port", "bind", "address", "listen"):
+                notes.append(
+                    f"[{section}] {option} = {parser.get(section, option, raw=True)!r} "
+                    "не используется: адрес прослушивания задаётся в [general]"
+                )
+    return notes
 
 
 def _int(parser: configparser.ConfigParser, section: str, option: str, default: int, *, minimum: int = 0) -> int:
@@ -241,7 +321,7 @@ def parse_config(text: str, *, source: Path | None = None) -> AppConfig:
         warning_days=_int(parser, "general", "warning_days", 60, minimum=0),
         alert_days=_int(parser, "general", "alert_days", 30, minimum=0),
         page_size=_int(parser, "general", "page_size", 200, minimum=1),
-        host=_get(parser, "general", "host", "0.0.0.0") or "0.0.0.0",
+        host=_validate_host(_get(parser, "general", "host", "0.0.0.0")),
         port=_int(parser, "general", "port", 8080, minimum=1),
         request_timeout_seconds=_float(parser, "general", "request_timeout_seconds", 10.0),
         timezone=_get(parser, "general", "timezone", "Europe/Moscow") or "Europe/Moscow",
@@ -312,6 +392,7 @@ def parse_config(text: str, *, source: Path | None = None) -> AppConfig:
         report=report,
         sites=sites,
         source=source,
+        warnings=tuple(_warn_stray_general_keys(parser)),
     )
 
 

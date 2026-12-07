@@ -76,6 +76,13 @@ class Application:
         self._tasks: list[asyncio.Task] = []
         self._reload_requests = 0
         self._loop: asyncio.AbstractEventLoop | None = None
+        # Фактически занятый сокет. uvicorn создаёт его один раз при старте,
+        # поэтому смена host/port в ini требует перезапуска — и мы об этом скажем.
+        self._bound: tuple[str, int] | None = None
+
+    def mark_bound(self, host: str, port: int) -> None:
+        """Запомнить адрес, который реально слушает сервис."""
+        self._bound = (host, port)
 
     # ------------------------------------------------------------- жизненный цикл
 
@@ -107,6 +114,28 @@ class Application:
         self.config = config
         self.config_holder["config"] = config
         self.report.config = config
+
+        # Сокет уже открыт, сменить адрес «на лету» нельзя. Раньше это выглядело
+        # как «перечитал, но слушает по-прежнему 0.0.0.0» без объяснений.
+        if self._bound is not None:
+            was_host, was_port = self._bound
+            want_host, want_port = config.general.host, config.general.port
+            if was_host != want_host or was_port != want_port:
+                log.warning(
+                    "адрес прослушивания изменён в конфигурации (%s:%s → %s:%s), "
+                    "но сокет открыт при старте: нужен перезапуск "
+                    "(sudo systemctl restart certwatch). "
+                    "Остальные настройки применены.",
+                    was_host,
+                    was_port,
+                    want_host,
+                    want_port,
+                )
+                self.config_holder["bind_notice"] = (
+                    f"в конфигурации {want_host}:{want_port}, "
+                    f"но сервис слушает {was_host}:{was_port} — нужен перезапуск"
+                )
+
         log.info("конфигурация применена, запускаю проверку по новым площадкам")
         try:
             await self.scanner.trigger_scan(trigger="reload")
@@ -182,7 +211,17 @@ def run_app() -> None:
     async def _on_shutdown() -> None:
         await application.stop_background()
 
-    log.info("веб-интерфейс: http://%s:%s/", host, port)
+    application.mark_bound(host, port)
+    for note in config.warnings:
+        log.warning("конфигурация: %s", note)
+
+    # Явно показываем, какой адрес занят: при host=0.0.0.0 полезно видеть,
+    # что сервис доступен снаружи, а при 127.0.0.1 — что только локально.
+    if host in ("0.0.0.0", "::"):
+        log.info("веб-интерфейс слушает ВСЕ интерфейсы на порту %s (http://<адрес-сервера>:%s/)", port, port)
+        log.info("чтобы закрыть доступ снаружи (например, для reverse-proxy), укажите host = 127.0.0.1")
+    else:
+        log.info("веб-интерфейс слушает только %s:%s", host, port)
     ui.run(
         host=host,
         port=port,

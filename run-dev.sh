@@ -34,9 +34,10 @@ done
 if [[ -z "$CONFIG" ]]; then
   CONFIG=".cache/dev.ini"
   # Рабочая копия с путями внутри проекта: ничего не пишем в /var/log.
+  # Адрес прослушивания берём из исходного конфига, а не навязываем 0.0.0.0:
+  # иначе «host = 127.0.0.1» молча игнорировался при разработке.
   sed -e "s|file = /var/log/certwatch/certwatch.log|file = .cache/logs/certwatch.log|" \
       -e "s|^port = .*|port = ${PORT}|" \
-      -e "s|^host = .*|host = 0.0.0.0|" \
       config/certwatch.ini > "$CONFIG"
 fi
 
@@ -49,7 +50,9 @@ if ! timeout 1 bash -c "</dev/tcp/127.0.0.1/1025" 2>/dev/null; then
   sleep 1
 fi
 
-echo "==> веб-интерфейс: http://127.0.0.1:${PORT}/"
+BIND_HOST="$(sed -n 's/^host *= *\(.*\)$/\1/p' "$CONFIG" | head -1)"
+BIND_HOST="${BIND_HOST:-0.0.0.0}"
+echo "==> веб-интерфейс: http://127.0.0.1:${PORT}/ (слушает ${BIND_HOST})"
 echo "==> журнал: .cache/logs/certwatch.log"
 echo "==> письма: .cache/mail/new/"
 echo
